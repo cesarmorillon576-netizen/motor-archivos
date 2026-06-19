@@ -1,4 +1,5 @@
 from sqlmodel import create_engine, Session, SQLModel
+from sqlalchemy import text
 from .config import settings
 
 DB_URL = (
@@ -12,6 +13,8 @@ engine = create_engine(DB_URL, echo=False)
 # TODO: Eliminar cuando NestJS gestione migraciones en producción.
 def iniciar_bd():
     print("Verificando base de datos")
+    with engine.begin() as conn:
+        conn.execute(text("CREATE SCHEMA IF NOT EXISTS catalogos"))
     SQLModel.metadata.create_all(engine)
 
 

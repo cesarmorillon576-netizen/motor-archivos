@@ -71,14 +71,18 @@ def _tabla_pendiente(ruta_datos: str) -> bool:
     modelo = obtener_modelo(ruta_datos, log_match=False)
     if not modelo:
         return False
-    tabla = modelo.__tablename__
+    tabla_obj = modelo.__table__
+    esquema = tabla_obj.schema
+    nombre = tabla_obj.name
+    calificado = f"{esquema}.{nombre}" if esquema else nombre
+    from_ref = f'"{esquema}"."{nombre}"' if esquema else f'"{nombre}"'
     try:
         with engine.connect() as conn:
-            if conn.execute(text("SELECT to_regclass(:t)"), {"t": tabla}).scalar() is None:
+            if conn.execute(text("SELECT to_regclass(:t)"), {"t": calificado}).scalar() is None:
                 return True
-            return conn.execute(text(f'SELECT count(*) FROM "{tabla}"')).scalar() == 0
+            return conn.execute(text(f'SELECT count(*) FROM {from_ref}')).scalar() == 0
     except Exception as e:
-        log.warning(f"No se pudo verificar la tabla '{tabla}' en la BD: {e}")
+        log.warning(f"No se pudo verificar la tabla '{calificado}' en la BD: {e}")
         return False
 
 

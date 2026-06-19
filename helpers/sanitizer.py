@@ -131,6 +131,7 @@ def normalizar_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     LLAVES = {
         "catalog_key", "codigo_pais", "clave_familia",
         "efe_key", "municipio_key", "loinc_num", "clave",
+        "clave_lengua", "clave_religion",
     }
     for col in LLAVES & set(df.columns):
         df[col] = (
@@ -155,9 +156,9 @@ def transformar_diagnostico(df: pd.DataFrame) -> pd.DataFrame:
 
     edades_min = df["linf"].apply(parse_edad_concatenada)
     edades_max = df["lsup"].apply(parse_edad_concatenada)
-    df["edad_min_valor"] = pd.array([e[0] for e in edades_min], dtype=pd.Int64Dtype())
+    df["edad_min_valor"] = [str(e[0]) if e[0] is not None else None for e in edades_min]
     df["edad_min_unidad"] = [e[1] for e in edades_min]
-    df["edad_max_valor"] = pd.array([e[0] for e in edades_max], dtype=pd.Int64Dtype())
+    df["edad_max_valor"] = [str(e[0]) if e[0] is not None else None for e in edades_max]
     df["edad_max_unidad"] = [e[1] for e in edades_max]
 
     df["vigente"] = df["valid"].apply(parse_si_no)
@@ -195,23 +196,23 @@ def transformar_procedimiento(df: pd.DataFrame) -> pd.DataFrame:
         lambda r: parse_edad_separada(r.get("pro_edad_fa"), r.get("pro_cve_edfa")),
         axis=1,
     )
-    df["edad_min_valor"] = pd.array([e[0] for e in edades_min], dtype=pd.Int64Dtype())
+    df["edad_min_valor"] = [str(e[0]) if e[0] is not None else None for e in edades_min]
     df["edad_min_unidad"] = [e[1] for e in edades_min]
-    df["edad_max_valor"] = pd.array([e[0] for e in edades_max], dtype=pd.Int64Dtype())
+    df["edad_max_valor"] = [str(e[0]) if e[0] is not None else None for e in edades_max]
     df["edad_max_unidad"] = [e[1] for e in edades_max]
 
     df = df.rename(columns={
         "pro_nombre":        "nombre",
         "pro_seccion":       "seccion",
         "pro_categoria":     "categoria",
-        "pro_subcateg":      "subcategoria",
-        "pro_grupo_lc":      "grupo_lc",
+        "pro_subcateg":      "sub_categoria",
+        "pro_grupo_lc":      "grupo_ls",
         "procedimiento_type": "tipo_procedimiento",
     })
 
     columnas_modelo = [
         "catalog_key", "nombre", "capitulo",
-        "seccion", "categoria", "subcategoria", "grupo_lc",
+        "seccion", "categoria", "sub_categoria", "grupo_ls",
         "tipo_procedimiento", "es_principal",
         "restriccion_sexo",
         "edad_min_valor", "edad_min_unidad",
@@ -222,58 +223,107 @@ def transformar_procedimiento(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def transformar_localidad(df: pd.DataFrame) -> pd.DataFrame:
-    """Reconstruye el cvegeo INEGI (9 díg: entidad+municipio+localidad) desde las
-    claves componentes. La columna CVEGEO del origen pierde el cero inicial en las
-    entidades 01–09 (Excel la guarda como número), generando PKs de 8 dígitos que
-    no casan con las claves geográficas. Las componentes sí vienen completas."""
+# ── Helpers de claves geográficas (CVEGEO numérico) ─────────────────
+def _parte_clave(serie: pd.Series, ancho: int) -> pd.Series:
+    """Limpia, descarta nulos textuales y rellena con ceros. Vacío → None."""
+    s = serie.fillna("").astype(str).str.strip()
+    s = s.mask(s.str.upper().isin(_NULOS), "")
+    return s.str.zfill(ancho).where(s != "", None)
+
+
+def _a_int(serie: pd.Series) -> pd.Series:
+    """Serie de claves zfilled (con None) → enteros de Python (None donde falte).
+    Se usa int nativo, no numpy.int64, para que psycopg2 lo adapte sin problemas."""
+    return pd.Series(
+        [int(x) if x is not None else None for x in serie],
+        index=serie.index, dtype=object,
+    )
+
+
+def _concat_cvegeo(*partes: pd.Series) -> pd.Series:
+    """Concatena claves zfilled (entidad+municipio[+localidad/asentamiento]) y
+    devuelve el CVEGEO como int. Si falta alguna parte en una fila → None."""
+    valido = partes[0].notna()
+    combinado = partes[0].fillna("")
+    for p in partes[1:]:
+        valido = valido & p.notna()
+        combinado = combinado + p.fillna("")
+    return _a_int(combinado.where(valido, None))
+
+
+def transformar_entidad(df: pd.DataFrame) -> pd.DataFrame:
+    """catalog_key de entidad (01–32) → int."""
     df = df.copy()
-    ent = df["efe_key"].fillna("").astype(str).str.strip().str.zfill(2)
-    mun = df["municipio_key"].fillna("").astype(str).str.strip().str.zfill(3)
-    loc = df["catalog_key"].fillna("").astype(str).str.strip().str.zfill(4)
-    df["cvegeo"] = ent + mun + loc
+    df["catalog_key"] = _a_int(_parte_clave(cast(pd.Series, df["catalog_key"]), 2))
     return df
 
 
+def transformar_municipio(df: pd.DataFrame) -> pd.DataFrame:
+    """catalog_key = CVEGEO numérico (entidad+municipio); efe_key = entidad int."""
+    df = df.copy()
+    ent = _parte_clave(cast(pd.Series, df["efe_key"]), 2)
+    mun = _parte_clave(cast(pd.Series, df["catalog_key"]), 3)
+    df["catalog_key"] = _concat_cvegeo(ent, mun)
+    df["efe_key"] = _a_int(ent)
+    cols = ["catalog_key", "efe_key", "municipio"]
+    return cast(pd.DataFrame, df[[c for c in cols if c in df.columns]])
+
+
+def transformar_localidad(df: pd.DataFrame) -> pd.DataFrame:
+    """catalog_key = CVEGEO numérico de 9 díg; municipio_key = CVEGEO de 5 díg
+    (casa con cat_municipios.catalog_key). El CVEGEO del origen pierde el cero
+    inicial en entidades 01–09, por eso se reconstruye desde las componentes."""
+    df = df.copy()
+    ent = _parte_clave(cast(pd.Series, df["efe_key"]), 2)
+    mun = _parte_clave(cast(pd.Series, df["municipio_key"]), 3)
+    loc = _parte_clave(cast(pd.Series, df["catalog_key"]), 4)
+    df["catalog_key"] = _concat_cvegeo(ent, mun, loc)
+    df["municipio_key"] = _concat_cvegeo(ent, mun)
+    cols = ["catalog_key", "municipio_key", "localidad"]
+    df = cast(pd.DataFrame, df[[c for c in cols if c in df.columns]])
+    return df.dropna(subset=["catalog_key"]).drop_duplicates(subset=["catalog_key"], keep="first")
+
+
+def transformar_codigo_postal(df: pd.DataFrame) -> pd.DataFrame:
+    """SEPOMEX → modelo CodigoPostal. catalog_key es un surrogate determinista
+    (entidad+municipio+id_asenta_cpcons). codigo_municipio = CVEGEO de 5 díg."""
+    df = df.copy()
+    ent = _parte_clave(cast(pd.Series, df["c_estado"]), 2)
+    mun = _parte_clave(cast(pd.Series, df["c_mnpio"]), 3)
+    ase = _parte_clave(cast(pd.Series, df["id_asenta_cpcons"]), 4)
+
+    out = pd.DataFrame(index=df.index)
+    out["catalog_key"] = _concat_cvegeo(ent, mun, ase)
+    out["codigo_postal"] = df.get("d_codigo")
+    out["asentamiento"] = df.get("d_asenta")
+    out["municipio"] = df.get("d_mnpio")
+    out["estado"] = df.get("d_estado")
+    out["codigo_estado"] = _a_int(ent)
+    out["codigo_municipio"] = _concat_cvegeo(ent, mun)
+    return out.dropna(subset=["catalog_key"]).drop_duplicates(subset=["catalog_key"], keep="first")
+
+
 def transformar_clues(df: pd.DataFrame) -> pd.DataFrame:
-    """Catálogo CLUES (DGIS): arma los cvegeo geográficos concatenando
-    entidad+municipio+localidad y selecciona solo los campos del modelo.
+    """Catálogo CLUES (DGIS) → modelo CLUES con FKs geográficas como CVEGEO int.
 
     El archivo trae las claves por separado (CLAVE DE LA ENTIDAD / DEL MUNICIPIO /
-    DE LA LOCALIDAD); aquí se concatenan con relleno de ceros para que coincidan
-    con el cvegeo de cat_municipios / cat_localidades."""
+    DE LA LOCALIDAD); se concatenan para casar con los catalog_key de
+    entidades/municipios/localidades. codigo_postal_key queda NULL (un CP mapea a
+    muchos asentamientos, no se puede resolver el surrogate sin ambigüedad)."""
     df = df.copy()
+    ent = _parte_clave(cast(pd.Series, df["clave_de_la_entidad"]), 2)
+    mun = _parte_clave(cast(pd.Series, df["clave_del_municipio"]), 3)
+    loc = _parte_clave(cast(pd.Series, df["clave_de_la_localidad"]), 4)
 
-    def _clave(serie: pd.Series, ancho: int) -> pd.Series:
-        """Limpia, descarta nulos textuales y rellena con ceros a la izquierda."""
-        s = serie.fillna("").astype(str).str.strip()
-        s = s.mask(s.str.upper().isin(_NULOS), "")
-        return s.str.zfill(ancho).where(s != "", None)
+    df["efe_key"] = _a_int(ent)
+    df["municipio_cveg"] = _concat_cvegeo(ent, mun)
+    df["localidad_key"] = _concat_cvegeo(ent, mun, loc)
 
-    ent = _clave(cast(pd.Series, df["clave_de_la_entidad"]), 2)
-    mun = _clave(cast(pd.Series, df["clave_del_municipio"]), 3)
-    loc = _clave(cast(pd.Series, df["clave_de_la_localidad"]), 4)
-
-    df["efe_key"] = ent
-    df["municipio_cvegeo"] = (ent.fillna("") + mun.fillna("")).where(
-        ent.notna() & mun.notna(), None
-    )
-    df["localidad_cvegeo"] = (ent.fillna("") + mun.fillna("") + loc.fillna("")).where(
-        ent.notna() & mun.notna() & loc.notna(), None
-    )
-
-    df = df.rename(columns={
-        "clave_de_la_institucion": "clave_institucion",
-        "clave_de_tipologia":      "clave_tipologia",
-        "nombre_de_tipologia":     "nombre_tipologia",
-        "estatus_de_operacion":    "estatus_operacion",
-        # 'clues', 'nivel_atencion' y 'codigo_postal' ya coinciden tras normalizar
-    })
+    df = df.rename(columns={"estatus_de_operacion": "estatus_operacion"})
 
     columnas_modelo = [
-        "clues", "clave_institucion", "clave_tipologia", "nombre_tipologia",
-        "nivel_atencion", "estatus_operacion",
-        "efe_key", "municipio_cvegeo", "localidad_cvegeo", "codigo_postal",
+        "clues", "efe_key", "municipio_cveg", "localidad_key",
+        "estatus_operacion", "nivel_atencion",
     ]
     df = cast(pd.DataFrame, df[[c for c in columnas_modelo if c in df.columns]])
     df = df.drop_duplicates(subset=["clues"], keep="first")
@@ -284,16 +334,31 @@ def transformar_clues(df: pd.DataFrame) -> pd.DataFrame:
 _TRANSFORMERS = {
     "diagnostico": transformar_diagnostico,
     "procedimiento": transformar_procedimiento,
+    "cat_entidades_federativas": transformar_entidad,
+    "cat_municipios": transformar_municipio,
     "cat_localidades": transformar_localidad,
+    "codigos_postales": transformar_codigo_postal,
     "cat_establecimientos_clues": transformar_clues,
+}
+
+_RENOMBRES_PK = {
+    "nacionalidades":   {"codigo_pais": "catalog_key"},
+    "lenguas_indigenas": {"clave_lengua": "catalog_key"},
+    "religiones":       {"clave_religion": "catalog_key"},
+    "cat_medicamentos": {"clave": "catalog_key"},
 }
 
 
 def transformar_para_modelo(df: pd.DataFrame, tabla: str) -> pd.DataFrame:
     """Aplica la transformación específica del catálogo si existe.
-    Si no hay transformer registrado, devuelve el df normalizado sin cambios."""
+    Si no hay transformer registrado, aplica el renombre de PK si lo hay,
+    o devuelve el df normalizado sin cambios."""
     fn = _TRANSFORMERS.get(tabla)
     if fn:
         log.info(f"Aplicando transformación específica para '{tabla}'")
         return fn(df)
+    renombres = _RENOMBRES_PK.get(tabla)
+    if renombres:
+        log.info(f"Renombrando PK para '{tabla}': {renombres}")
+        return df.rename(columns=renombres)
     return df

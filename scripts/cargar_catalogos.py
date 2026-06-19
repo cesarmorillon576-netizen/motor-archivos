@@ -13,6 +13,8 @@ _ORDEN_PRIORIDAD = [
     "entidad_federativa",
     "municipio",
     "localidad",
+    "codigo_postal",
+    "clues",
 ]
 
 def orquestador(carpeta: str = "descargas") -> None:

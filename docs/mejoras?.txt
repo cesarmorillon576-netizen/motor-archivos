@@ -1,0 +1,172 @@
+//CATALOGOS DE DOMICILIOS
+table cat_entidad_federativa{
+  catalog_key int [primary key]
+  entidad_federativa varchar [not null, unique]
+  abreviatura varchar [not null,unique]
+}
+
+table cat_municipios{
+  catalog_key int
+  efe_key int [not null]
+  municipio varchar [unique, not null]
+}
+
+table cat_localidad{
+  catalog_key int [primary key]
+  municipio_key int
+  localidad varchar [primary key]
+}
+
+table cat_codigo_postal{
+  catalog_key int [primary key]
+  codigo_postal int [not null] 
+  asentamiento varchar [not null] // esto es la colonia-fraccionamiento
+  municipio varchar [not null] // nombre del municipio
+  estado varchar [not null]  // nombre del estado
+  codigo_estado int [not null] // codigo del estaod
+  codigo_municipio int [not null]  // codigo municipio
+}
+ Ref:  cat_municipios.efe_key > cat_entidad_federativa.catalog_key 
+ Ref: cat_localidad.municipio_key > cat_municipios.catalog_key
+ Ref: cat_codigo_postal.codigo_municipio > cat_municipios.efe_key
+ Ref: cat_codigo_postal.codigo_estado > cat_entidad_federativa.catalog_key
+
+
+//CATALOGOS INFORMATIVOS
+
+
+
+
+Table Formacion{
+  catalog_key int
+  FORMACION_ACADEMICA varchar
+  AGRUPACION varchar
+}
+
+Table Nacionalidad{
+  catalog_key int
+  Pais varchar
+  clave_nacionalidad varchar
+
+}
+
+Table lenguas_indigenas{
+  clave_familia int
+  familia varchar
+  clave_grupo varchar
+  grupo varchar
+  catalog_key varchar
+  lengua_indigena varchar
+}
+
+Table Religiones{ 
+  id int
+  CLAVE_CREDO int
+  CLAVE_GRUPO INT
+  CLAVE_DENOMINACION int
+  Denominacion varchar
+  catalog_key int [primary key]
+  Religion varchar 
+}
+
+//CATALOGOS DE MEDICINA
+
+Table procedimientos{
+  catalog_key varchar [primary key]
+  nombre varchar [not null, unique]
+  capitulo varchar [not null]
+  seccion varchar [not null]
+  categoria varchar [not null]
+  sub_categoria varchar [not null]
+  grupo_ls varchar [not null]
+  tipo_procedimient varchar [not null]
+  es_principal bool 
+  restriccion_sexo enum('hombre','mujer','ambos')
+  edad_min_valor varchar
+  edad_min_unidad varchar
+  edad_max_valor varchar
+  edad_max_unidad varchar
+}
+
+Table diagnostico {
+ catalog_key varchar [primary key]
+ nombre varchar
+ clave_capitulo varchar
+ capitulo varchar
+ vigente bool
+ valido_consulta_externa bool
+ valido_afeccion_principal bool
+ valido_causa_basica_defuncion bool
+ restricion_sexo enum('hombre','muker','ambos')
+ edad_min_valor varchar
+ edad_min_unidad varchar
+ edad_max_valor varchar
+ edad_max_unidad varchar
+}
+
+
+Table medicamentos{
+  catalog_key varchar [primary key]
+  grupo varchar
+  insumo varchar
+}
+
+
+Table clues{
+  clues varchar [primary key]
+  efe_key varchar
+  municipio_cveg varchar
+  localidad_cveg varchar
+  codigo_postal_key varchar
+  estatus_operacion varchar
+  nivel_atencion varchar
+}
+
+Ref: clues.efe_key > cat_entidad_federativa.catalog_key
+Ref: clues.municipio_cveg > cat_municipios.catalog_key
+Ref: clues.codigo_postal_key > cat_codigo_postal.catalog_key
+Ref: clues.localidad_cveg > cat_localidad.catalog_key
+
+//CONFIGURACION
+
+Table usuarios{
+  id int [primary key]
+  correo varchar(50) unique
+  contraseña text 
+  schema_belong varchar
+  estado enum('activo','bloqueado')
+  created_at timestamp
+  deleted_at timestamp
+  updated_at timestamp
+}
+
+Table schema{
+ slug varchar [primary key]
+ estado enum('activo','bloqueado')
+ created_at timestamp
+ deleted_at timestamp
+ updated_at timestamp
+}
+
+Table token{
+  refresh_token text
+  usuario_id int
+  created_at timestamp
+}
+
+Table email_token{
+  email_token text
+  usuario_id int
+  estado varchar('activo','usado','expirado')
+  expiracion_fecha date
+}
+
+Ref: usuarios.schema_belong > schema.slug
+Ref: token.usuario_id > usuarios.id
+Ref: email_token.usuario_id > usuarios.id
+
+//dr-mercado
+
+
+//token jwt
+// correo,nombre,schema

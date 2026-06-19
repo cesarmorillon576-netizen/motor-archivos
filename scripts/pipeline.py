@@ -4,11 +4,46 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session
 from data.db import engine
+from data import EntidadFederativa, Municipio, Localidad
 from helpers.logger import log
 from helpers.parser import obtener_modelo, procesar_archivo
 from helpers.sanitizer import normalizar_dataframe, transformar_para_modelo
 
 _BATCH_SIZE = 5_000
+
+_FK_NULLABLE = {
+    "cat_establecimientos_clues": [
+        ("efe_key", EntidadFederativa),
+        ("municipio_cveg", Municipio),
+        ("localidad_key", Localidad),
+    ],
+}
+
+
+def _sanear_fks(df: pd.DataFrame, tabla: str) -> pd.DataFrame:
+    """Nulifica valores de FK que no existan en la tabla padre (huérfanos del
+    origen), para que el upsert no falle por violación de llave foránea."""
+    fks = _FK_NULLABLE.get(tabla)
+    if not fks:
+        return df
+    for col, parent in fks:
+        if col not in df.columns:
+            continue
+        parent_pk = list(parent.__table__.primary_key.columns)[0]
+        try:
+            with engine.connect() as conn:
+                validos = set(pd.read_sql(select(parent_pk), conn).iloc[:, 0].tolist())
+        except Exception as e:
+            log.warning(f"No se pudo validar FK '{tabla}.{col}' contra '{parent.__tablename__}': {e}")
+            continue
+        if not validos:
+            continue
+        mask = df[col].notna() & ~df[col].isin(validos)
+        n = int(mask.sum())
+        if n:
+            log.warning(f"FK huérfana '{tabla}.{col}': {n} filas → NULL (no existen en '{parent.__tablename__}')")
+            df.loc[mask, col] = None
+    return df
 
 
 def insertar_bd(ruta: str, batch_size: int = _BATCH_SIZE) -> int:
@@ -25,6 +60,7 @@ def insertar_bd(ruta: str, batch_size: int = _BATCH_SIZE) -> int:
     df = normalizar_dataframe(df)
     df = transformar_para_modelo(df, modelo.__tablename__)
     df = df.where(pd.notna(df), None)
+    df = _sanear_fks(df, modelo.__tablename__)
 
     if df.empty:
         log.warning(f"DataFrame vacio tras transformacion para '{modelo.__tablename__}'")

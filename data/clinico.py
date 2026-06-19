@@ -6,9 +6,9 @@ from typing import Any
 
 # ── Tipos compartidos ────────────────────────────────────────────────
 class RestriccionSexo(str, Enum):
-    AMBOS = "AMBOS"
-    HOMBRE = "HOMBRE"
-    MUJER = "MUJER"
+    AMBOS = "ambos"
+    HOMBRE = "hombre"
+    MUJER = "mujer"
 
 
 class UnidadEdad(str, Enum):
@@ -23,7 +23,7 @@ class Diagnostico(SQLModel, table=True):
     __tablename__: Any = "diagnostico"
     __table_args__ = (
         CheckConstraint(
-            "restriccion_sexo IN ('AMBOS', 'HOMBRE', 'MUJER')",
+            "restriccion_sexo IN ('hombre', 'mujer', 'ambos')",
             name="ck_diagnostico_restriccion_sexo",
         ),
         CheckConstraint(
@@ -34,6 +34,7 @@ class Diagnostico(SQLModel, table=True):
             "edad_max_unidad IS NULL OR edad_max_unidad IN ('H','D','M','A')",
             name="ck_diagnostico_edad_max_unidad",
         ),
+        {"schema": "catalogos"},
     )
 
     catalog_key: str = Field(primary_key=True)
@@ -50,9 +51,9 @@ class Diagnostico(SQLModel, table=True):
     valido_causa_basica_defuncion: bool = Field(default=False)
 
     restriccion_sexo: str = Field(default=RestriccionSexo.AMBOS.value)
-    edad_min_valor: Optional[int] = Field(default=None)
+    edad_min_valor: Optional[str] = Field(default=None)
     edad_min_unidad: Optional[str] = Field(default=None)
-    edad_max_valor: Optional[int] = Field(default=None)
+    edad_max_valor: Optional[str] = Field(default=None)
     edad_max_unidad: Optional[str] = Field(default=None)
 
 
@@ -61,9 +62,10 @@ class Procedimiento(SQLModel, table=True):
     __tablename__: Any = "procedimiento"
     __table_args__ = (
         CheckConstraint(
-            "restriccion_sexo IN ('AMBOS', 'HOMBRE', 'MUJER')",
+            "restriccion_sexo IN ('hombre', 'mujer', 'ambos')",
             name="ck_procedimiento_restriccion_sexo",
         ),
+        {"schema": "catalogos"},
     )
 
     catalog_key: str = Field(primary_key=True)
@@ -73,16 +75,16 @@ class Procedimiento(SQLModel, table=True):
     # Jerarquía del catálogo — nullable porque las filas de encabezado de capítulo no tienen sección/categoría
     seccion: Optional[str] = Field(default=None, index=True)
     categoria: Optional[str] = Field(default=None)
-    subcategoria: Optional[str] = Field(default=None)
-    grupo_lc: Optional[str] = Field(default=None)
+    sub_categoria: Optional[str] = Field(default=None)
+    grupo_ls: Optional[str] = Field(default=None)
 
     tipo_procedimiento: Optional[str] = Field(default=None)
     es_principal: bool = Field(default=False)
 
     restriccion_sexo: str = Field(default=RestriccionSexo.AMBOS.value)
-    edad_min_valor: Optional[int] = Field(default=None)
+    edad_min_valor: Optional[str] = Field(default=None)
     edad_min_unidad: Optional[str] = Field(default=None)
-    edad_max_valor: Optional[int] = Field(default=None)
+    edad_max_valor: Optional[str] = Field(default=None)
     edad_max_unidad: Optional[str] = Field(default=None)
 
 

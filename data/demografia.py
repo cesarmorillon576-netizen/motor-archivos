@@ -2,10 +2,14 @@ from typing import Optional
 from sqlmodel import SQLModel, Field
 from typing import Any
 
+_SCHEMA = {"schema": "catalogos"}
+
+
 class LenguaIndigena(SQLModel, table=True):
     __tablename__: Any = "lenguas_indigenas"
+    __table_args__ = _SCHEMA
 
-    clave_lengua: str = Field(primary_key=True)
+    catalog_key: str = Field(primary_key=True)
     clave_familia: str = Field(index=True)
     familia: Optional[str] = Field(default=None)
     clave_grupo: str = Field(index=True)
@@ -15,29 +19,29 @@ class LenguaIndigena(SQLModel, table=True):
 
 class Religion(SQLModel, table=True):
     __tablename__: Any = "religiones"
+    __table_args__ = _SCHEMA
 
-    clave_religion: str = Field(primary_key=True)
-    religion: Optional[str] = Field(default=None)
+    catalog_key: str = Field(primary_key=True)
     clave_credo: Optional[str] = Field(default=None, index=True)
-    credo: Optional[str] = Field(default=None)
     clave_grupo: Optional[str] = Field(default=None, index=True)
-    grupo: Optional[str] = Field(default=None)
     clave_denominacion: Optional[str] = Field(default=None)
     denominacion: Optional[str] = Field(default=None)
+    religion: Optional[str] = Field(default=None)
 
 
 class Formacion(SQLModel, table=True):
     __tablename__: Any = "formaciones"
+    __table_args__ = _SCHEMA
 
     catalog_key: str = Field(primary_key=True)
     formacion_academica: Optional[str] = Field(default=None)
-    agrupacion: str
-    grado: str
+    agrupacion: Optional[str] = Field(default=None)
 
 
 class Nacionalidad(SQLModel, table=True):
     __tablename__: Any = "nacionalidades"
+    __table_args__ = _SCHEMA
 
-    codigo_pais: str = Field(primary_key=True)
+    catalog_key: str = Field(primary_key=True)
     pais: str
     clave_nacionalidad: str
